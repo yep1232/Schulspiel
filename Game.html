@@ -1,0 +1,850 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, maximum-scale=1.0">
+    <title>3D Schule Escape</title>
+    <style>
+        :root { --primary: #1a252f; --accent: #d35400; --bg-ui: rgba(20, 30, 40, 0.96); }
+        * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
+        body, html { width: 100%; height: 100%; overflow: hidden; font-family: 'Segoe UI', Roboto, sans-serif; background: #030307; touch-action: none; }
+        #canvas-container { width: 100%; height: 100%; display: block; }
+        #crosshair { position: absolute; top: 50%; left: 50%; width: 14px; height: 14px; transform: translate(-50%, -50%); border: 2px solid rgba(255,255,255,0.8); border-radius: 50%; pointer-events: none; z-index: 10; }
+        
+        .hud-panel { position: absolute; padding: 12px 18px; background: var(--bg-ui); color: #ecf0f1; border-radius: 8px; backdrop-filter: blur(10px); box-shadow: 0 8px 24px rgba(0,0,0,0.7); z-index: 5; font-size: 14px; border: 1px solid rgba(255,255,255,0.1); }
+        #stats-panel { top: 20px; left: 15px; border-left: 4px solid #e67e22; display: flex; gap: 20px; font-weight: bold; }
+        #room-panel { top: 20px; right: 15px; text-align: right; border-right: 4px solid #2ecc71; }
+
+        #quiz-modal { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 90%; max-width: 480px; background: #ffffff; border-radius: 16px; box-shadow: 0 20px 50px rgba(0,0,0,0.9); padding: 25px; display: none; z-index: 100; }
+        #quiz-modal.active { display: block; }
+        #quiz-modal h3 { margin-bottom: 4px; color: var(--primary); font-size: 20px; border-bottom: 2px solid #f1f2f6; padding-bottom: 6px; }
+        #quiz-counter { font-size: 12px; color: #95a5a6; margin-bottom: 16px; font-weight: bold; text-transform: uppercase; }
+        #quiz-modal p { margin-bottom: 22px; color: #2c3e50; font-size: 16px; line-height: 1.5; font-weight: 600; }
+        
+        .options-container { display: flex; flex-direction: column; gap: 10px; }
+        .option-btn { padding: 14px; border: 2px solid #ebd3cb; border-radius: 10px; background: #fdfefe; cursor: pointer; text-align: left; font-size: 15px; font-weight: 600; color: var(--primary); transition: all 0.1s; -webkit-tap-highlight-color: transparent; }
+        .option-btn.correct { background: #2ecc71 !important; color: white !important; border-color: #27ae60 !important; }
+        .option-btn.wrong { background: #e74c3c !important; color: white !important; border-color: #c0392b !important; }
+        .option-btn.disabled { pointer-events: none; opacity: 0.8; }
+
+        #overlay-screen { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: radial-gradient(circle, #2c3e50 0%, #0f141c 100%); z-index: 200; display: flex; flex-direction: column; align-items: center; justify-content: center; color: white; text-align: center; padding: 25px; }
+        .btn-main { margin-top: 25px; padding: 16px 50px; font-size: 18px; font-weight: bold; background: #e67e22; color: white; border: none; border-radius: 30px; cursor: pointer; box-shadow: 0 5px 15px rgba(230,126,34,0.4); }
+        
+        #joystick-zone { position: absolute; bottom: 50px; left: 50px; width: 120px; height: 120px; background: rgba(255,255,255,0.06); border: 3px solid rgba(255,255,255,0.25); border-radius: 50%; z-index: 50; display: none; touch-action: none; }
+        #joystick-knob { position: absolute; top: 35px; left: 35px; width: 50px; height: 50px; background: radial-gradient(circle, #ffffff 0%, #cbd5e1 100%); border-radius: 50%; box-shadow: 0 4px 12px rgba(0,0,0,0.4); pointer-events: none; }
+        
+        #jump-btn { position: absolute; bottom: 50px; right: 50px; width: 90px; height: 90px; background: rgba(230, 126, 34, 0.8); border: 3px solid rgba(255, 255, 255, 0.4); border-radius: 50%; color: white; font-weight: bold; font-size: 14px; text-transform: uppercase; z-index: 150; display: flex; align-items: center; justify-content: center; box-shadow: 0 6px 20px rgba(0,0,0,0.5); cursor: pointer; touch-action: none; }
+        #jump-btn:active { background: rgba(211, 84, 0, 0.9); transform: scale(0.95); }
+
+        #achievement-toast { position: absolute; top: -100px; left: 50%; transform: translateX(-50%); background: #2ecc71; color: white; padding: 14px 30px; border-radius: 30px; font-weight: bold; box-shadow: 0 8px 25px rgba(0,0,0,0.5); transition: top 0.4s; z-index: 300; }
+        #achievement-toast.show { top: 30px; }
+    </style>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+</head>
+<body>
+
+    <div id="canvas-container"></div>
+    <div id="crosshair"></div>
+
+    <div id="stats-panel" class="hud-panel">
+        <div>Punkte: <span id="ui-score">0</span></div>
+        <div>Zeit: <span id="ui-timer">00:00</span></div>
+    </div>
+
+    <div id="room-panel" class="hud-panel">
+        <div style="font-weight: bold; font-size: 16px; color: #f1c40f;" id="ui-room-name">Raum 1</div>
+        <div style="color: #bdc3c7; font-size: 12px; margin-top: 2px;" id="ui-room-desc">Sammle die Wissens-Bälle!</div>
+    </div>
+
+    <div id="joystick-zone"><div id="joystick-knob"></div></div>
+    <div id="jump-btn">Sprung</div>
+    <div id="achievement-toast">🏆 Tür geöffnet! Du kannst jetzt durchgehen!</div>
+
+    <div id="quiz-modal">
+        <h3 id="quiz-topic">Thema</h3>
+        <div id="quiz-counter">Frage 1 von 5</div>
+        <p id="quiz-question">-</p>
+        <div class="options-container" id="quiz-options"></div>
+    </div>
+
+    <div id="overlay-screen">
+        <h1 id="overlay-title">SCHUL-ESCAPE: GRAMMATIK</h1>
+        <p style="margin-top:15px; max-width:550px; color:#cbd5e1; font-size:15px;" id="overlay-desc">
+            Sammle alle schwebenden Wissens-Bälle ein, um die Türen freizuschalten.
+        </p>
+        <button class="btn-main" id="btn-start">Start</button>
+    </div>
+
+    <script>
+        // Verhindert Rechtsklick und F12 für die Kinder
+        document.addEventListener('contextmenu', event => event.preventDefault());
+        document.onkeydown = function(e) {
+            if (e.keyCode == 123 || (e.ctrlKey && e.shiftKey && (e.keyCode == 73 || e.keyCode == 67)) || (e.ctrlKey && e.keyCode == 85)) { return false; }
+        };
+
+        let audioCtx = null;
+        function playSound(f, type, d) {
+            if(!audioCtx) return;
+            try {
+                let o = audioCtx.createOscillator(), g = audioCtx.createGain();
+                o.type = type; o.frequency.value = f;
+                g.gain.setValueAtTime(0.02, audioCtx.currentTime);
+                g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + d);
+                o.connect(g); g.connect(audioCtx.destination);
+                o.start(); o.stop(audioCtx.currentTime + d);
+            } catch(e){}
+        }
+
+        const roomsData = [
+            {
+                name: "Raum 1: Das Klassenzimmer", color: 0x95a5a6, floorColor: 0xd35400,
+                pools: [
+                    [
+                        { q: "Woran erkennst du Nomen am leichtesten?", a: ["Man kann sie steigern", "Man kann einen Artikel davor setzen", "Sie beschreiben, wie man etwas tut"], c: 1, t: "Nomen" },
+                        { q: "Welches Wort ist ein Nomen?", a: ["groß", "laufen", "Fahrrad"], c: 2, t: "Nomen" },
+                        { q: "Wie schreibt man Nomen im Deutschen?", a: ["Immer kleingeschrieben", "Immer großgeschrieben", "Nur am Satzanfang groß"], c: 1, t: "Nomen" },
+                        { q: "Wörter mit welchen Endungen sind immer Nomen?", a: ["-heit, -keit, -ung", "-st, -st, -en", "-ig, -lich, -bar"], c: 0, t: "Nomen-Endungen" },
+                        { q: "Welches Wort ist ein Nomen?", a: ["Freundschaft", "freundlich", "freuen"], c: 0, t: "Nomen" }
+                    ],
+                    [
+                        { q: "Was ist der Plural (Mehrzahl) von 'Geheimnis'?", a: ["Geheimnise", "Geheimnisse", "Geheimnisen"], c: 1, t: "Nomen" },
+                        { q: "Welches Wort ist ein unbestimmter Artikel?", a: ["der", "ein", "das"], c: 1, t: "Nomen" },
+                        { q: "Was ist das Gegenteil von Einzahl (Singular)?", a: ["Mehrzahl (Plural)", "Hauptwort", "Begleiter"], c: 0, t: "Nomen" },
+                        { q: "Finde das Nomen:", a: ["bunt", "malen", "Stift"], c: 2, t: "Nomen" },
+                        { q: "Welcher Artikel passt zu 'Mädchen'?", a: ["der", "die", "das"], c: 2, t: "Nomen" }
+                    ],
+                    [
+                        { q: "Welches dieser Wörter hat keinen Plural?", a: ["Milch", "Flasche", "Glas"], c: 0, t: "Nomen" },
+                        { q: "Finde das abstrakte Nomen (das man nicht anfassen kann):", a: ["Glück", "Stein", "Handy"], c: 0, t: "Nomen" },
+                        { q: "Welches Wort wurde durch die Endung '-ung' zum Nomen?", a: ["jung", "Heizung", "Sonne"], c: 1, t: "Nomen" },
+                        { q: "Welches Wort ist ein Nomen?", a: ["Bäcker", "backen", "lecker"], c: 0, t: "Nomen" },
+                        { q: "Was ist die Mehrzahl von 'Bus'?", a: ["Busse", "Buse", "Bussen"], c: 0, t: "Nomen" }
+                    ],
+                    [
+                        { q: "Welches Wort ist richtig großgeschrieben?", a: ["Der große Baum", "Der Große Baum", "der große baum"], c: 0, t: "Nomen" },
+                        { q: "Finde das Nomen:", a: ["schlafen", "Traum", "traumhaft"], c: 1, t: "Nomen" },
+                        { q: "Aus welchem Verb wird das Nomen 'das Laufen'?", a: ["laufen", "Luft", "lachen"], c: 0, t: "Nominalisierung" },
+                        { q: "Was ist ein zusammengesetzttes Nomen?", a: ["Zwei Wörter zusammen (z.B. Haustür)", "Ein Wort mit einem Punkt", "Ein Nomen und ein Verb getrennt"], c: 0, t: "Nomen" },
+                        { q: "Welches Wort ist ein Nomen?", a: ["Heizung", "heiß", "heizen"], c: 0, t: "Nomen" }
+                    ],
+                    [
+                        { q: "Welches Wort ist KEIN Nomen?", a: ["Lehrer", "Schule", "schlau"], c: 2, t: "Nomen" },
+                        { q: "Welcher Artikel gehört zu 'Wetter'?", a: ["der", "die", "das"], c: 2, t: "Nomen" },
+                        { q: "Was ist der Plural von 'Zebra'?", a: ["Zebras", "Zebraen", "Zebren"], c: 0, t: "Nomen" },
+                        { q: "Finde das zusammengesetzte Nomen:", a: ["Haustür", "rennen", "wunderschön"], c: 0, t: "Nomen" },
+                        { q: "Welche Endung macht aus 'gesund' ein Nomen?", a: ["-heit (Gesundheit)", "-ung (Gesundung)", "-keit"], c: 0, t: "Nomen" }
+                    ]
+                ]
+            },
+            {
+                name: "Raum 2: Die Bibliothek", color: 0x5c3a21, floorColor: 0x2e1a0b,
+                pools: [
+                    [
+                        { q: "Was ist ein Verb?", a: ["Ein Eigenschaftswort", "Ein Tuwort / Zeitwort", "Ein Namenwort"], c: 1, t: "Verben" },
+                        { q: "Welche Zeitform beschreibt die Gegenwart (jetzt)?", a: ["Präsens", "Präteritum", "Perfekt"], c: 0, t: "Zeitformen" },
+                        { q: "Welcher Satz steht im Präsens (Gegenwart)?", a: ["Ich lief.", "Ich laufe.", "Ich bin gelaufen."], c: 1, t: "Zeitformen" },
+                        { q: "Was passiert, wenn man ein Verb konjugiert?", a: ["Man passt es an die Person an (ich gehe, du gehst)", "Man schreibt es groß", "Man sucht das Gegenteil"], c: 0, t: "Verben" },
+                        { q: "Bilde das Präsens für 'ich (singen)':", a: ["ich sang", "ich singe", "ich habe gesungen"], c: 1, t: "Verben" }
+                    ],
+                    [
+                        { q: "Was ist die Grundform (Infinitiv) von 'er liest'?", a: ["lesen", "lesbar", "las"], c: 0, t: "Verben" },
+                        { q: "Konjugiere 'du (gehen)' im Präsens:", a: ["du gehst", "du gingst", "du gehen"], c: 0, t: "Verben" },
+                        { q: "Welches Wort ist ein Verb?", a: ["Spielplatz", "spielen", "spielerisch"], c: 1, t: "Verben" },
+                        { q: "Finde das Verb im Satz: 'Wir lachen laut.'", a: ["Wir", "lachen", "laut"], c: 1, t: "Verben" },
+                        { q: "Welche Form ist die 3. Person Einzahl von 'schreiben'?", a: ["schreibst", "schreiben", "schreibt"], c: 2, t: "Verben" }
+                    ],
+                    [
+                        { q: "Was ist der Infinitiv von 'ihr ruft'?", a: ["rufen", "riefen", "gerufen"], c: 0, t: "Verben" },
+                        { q: "Welcher Satz steht im Präsens?", a: ["Er schläft tief.", "Er schlief tief.", "Er hat geschlafen."], c: 0, t: "Zeitformen" },
+                        { q: "Ergänze im Präsens: 'Ihr ___ fleißig.'", a: ["lernt", "lernen", "lerntet"], c: 0, t: "Verben" },
+                        { q: "Welches Wort ist ein Verb?", a: ["schwimmen", "Schwimmbad", "nass"], c: 0, t: "Verben" },
+                        { q: "Bilde das Präsens für 'wir (sehen)':", a: ["wir sahen", "wir sehen", "wir haben gesehen"], c: 1, t: "Verben" }
+                    ],
+                    [
+                        { q: "Was ist die Befehlsform (Imperativ) von 'rennen'?", a: ["Renn!", "Rennen!", "Rennt!"], c: 0, t: "Verben" },
+                        { q: "Welches Verb beschreibt KEINE Bewegung?", a: ["fliegen", "sitzen", "hüpfen"], c: 1, t: "Verben" },
+                        { q: "Bilde das Präsens für 'du (sein)':", a: ["du bist", "du warst", "du bist gewesen"], c: 0, t: "Verben" },
+                        { q: "Finde das Verb:", a: ["Sonne", "scheinen", "warm"], c: 1, t: "Verben" },
+                        { q: "Was ist das Präsens von 'sie dachten'?", a: ["sie dachten", "sie haben gedacht", "sie denken"], c: 2, t: "Verben" }
+                    ],
+                    [
+                        { q: "Welches Wort ist ein Verb?", a: ["kochen", "Kochtopf", "lecker"], c: 0, t: "Kochen" },
+                        { q: "Ergänze das Verb im Präsens: 'Das Kind ___ ein Bild.'", a: ["malte", "malt", "gemalt"], c: 1, t: "Verben" },
+                        { q: "Was ist die Grundform von 'wir gewinnen'?", a: ["gewinnen", "gewonnen", "gewann"], c: 0, t: "Verben" },
+                        { q: "Welches Verb reimt sich auf 'singen'?", a: ["sagen", "springen", "sehen"], c: 1, t: "Verben" },
+                        { q: "Ergänze richtig: 'Du ___ ein Eis.'", a: ["esst", "isst", "essen"], c: 1, t: "Verben" }
+                    ]
+                ]
+            },
+            {
+                name: "Raum 3: Der Schulkeller", color: 0x4f5257, floorColor: 0x1c1e21,
+                pools: [
+                    [
+                        { q: "Was beschreibt ein Adverb (Umstandswort)?", a: ["Wie eine Sache aussieht", "Die Umstände (wann, wo, warum) eines Geschehens", "Den Namen einer Person"], c: 1, t: "Adverbien" },
+                        { q: "Welches Wort ist ein Orts-Adverb (Lokaladverb)?", a: ["hier", "gestern", "deshalb"], c: 0, t: "Adverbien" },
+                        { q: "Welches Wort antwortet auf die Frage 'Wann?'?", a: ["dort", "morgen", "darum"], c: 1, t: "Adverbien" },
+                        { q: "Kann man Adverbien steigern (wie Adjektive)?", a: ["Nein, Adverbien bleiben fast immer unverändert", "Ja, immer", "Nur am Satzanfang"], c: 0, t: "Adverbien" },
+                        { q: "Finde das Adverb im Satz: 'Wir gehen heute ins Kino.'", a: ["Wir", "gehen", "heute"], c: 2, t: "Adverbien" }
+                    ],
+                    [
+                        { q: "Welches Wort ist ein Begründungs-Adverb?", a: ["deshalb", "oben", "bald"], c: 0, t: "Adverbien" },
+                        { q: "Auf welche Frage antwortet das Adverb 'dort'?", a: ["Warum?", "Wo?", "Wann?"], c: 1, t: "Adverbien" },
+                        { q: "Welches Wort ist ein Adverb?", a: ["gerne", "schön", "Haus"], c: 0, t: "Adverbien" },
+                        { q: "Finde das Adverb, das eine Zeit beschreibt:", a: ["links", "damals", "sehr"], c: 1, t: "Adverbien" },
+                        { q: "Wie schreibt man Adverbien mitten im Satz?", a: ["Groß", "Klein", "Zusammen mit dem Verb"], c: 1, t: "Adverbien" }
+                    ],
+                    [
+                        { q: "Welches dieser Wörter ist ein Richtungs-Adverb?", a: ["vorwärts", "heute", "weil"], c: 0, t: "Adverbien" },
+                        { q: "Finde das Adverb: 'Darum bin ich zu spät.'", a: ["Darum", "bin", "spät"], c: 0, t: "Adverbien" },
+                        { q: "Welches Wort ist KEIN Adverb?", a: ["überall", "schnell laufen", "gestern"], c: 1, t: "Adverbien" },
+                        { q: "Was ist 'nachdem' für ein Wort, wenn 'nachher' ein Adverb ist?", a: ["Ein Nomen", "Eine Konjunktion (Bindewort)", "Ein Verb"], c: 1, t: "Wortarten" },
+                        { q: "Welches Wort ist ein Adverb?", a: ["anders", "hier", "morgen"], c: 0, t: "Adverbien" }
+                    ],
+                    [
+                        { q: "Finde das Zeit-Adverb:", a: ["unterwegs", "sofort", "deswegen"], c: 1, t: "Adverbien" },
+                        { q: "Auf welche Frage antwortet 'deshalb'?", a: ["Wo?", "Wann?", "Warum?"], c: 2, t: "Adverbien" },
+                        { q: "Welches Wort beschreibt einen Ort?", a: ["drinnen", "oft", "darum"], c: 0, t: "Adverbien" },
+                        { q: "Finde das Adverb: 'Er läuft links.'", a: ["Er", "läuft", "links"], c: 2, t: "Adverbien" },
+                        { q: "Welches Wort ist ein Adverb?", a: ["vielleicht", "singen", "schön"], c: 0, t: "Adverbien" }
+                    ],
+                    [
+                        { q: "Welches Wort ist das Gegenteil von 'drinnen'?", a: ["draußen", "gestern", "schnell"], c: 0, t: "Adverbien" },
+                        { q: "Finde das Adverb:", a: ["nachher", "nachmachen", "Nacht"], c: 0, t: "Adverbien" },
+                        { q: "Welches Wort fragt nach einem Grund?", a: ["warum", "wo", "wie"], c: 0, t: "Adverbien" },
+                        { q: "Adverbien heißen auf Deutsch...", a: ["Wie-Wörter", "Umstandswörter", "Zeitwörter"], c: 1, t: "Adverbien" },
+                        { q: "Welches Wort sagt, wie oft etwas passiert?", a: ["manchmal", "dort", "deshalb"], c: 0, t: "Adverbien" }
+                    ]
+                ]
+            },
+            {
+                name: "Raum 4: Die Aula", color: 0x9c27b0, floorColor: 0x4a148c,
+                pools: [
+                    [
+                        { q: "Was ist ein Adjektiv?", a: ["Ein Namenwort", "Ein Eigenschaftswort (Wie-Wort)", "Ein Tuwort"], c: 1, t: "Adjektive" },
+                        { q: "Welches Wort ist ein Adjektiv?", a: ["Haus", "schnell", "singen"], c: 1, t: "Adjektive" },
+                        { q: "Was beschreibt ein Adjektiv?", a: ["Wie eine Sache ist", "Was jemand tut", "Wann etwas passiert"], c: 0, t: "Adjektive" },
+                        { q: "Wie schreibt man Adjektive normalerweise?", a: ["Immer groß", "Immer klein", "Nur am Satzende"], c: 1, t: "Adjektive" },
+                        { q: "Finde das Adjektiv:", a: ["Traurigkeit", "traurig", "trauern"], c: 1, t: "Adjektive" }
+                    ],
+                    [
+                        { q: "Wie steigert man 'schnell' richtig?", a: ["schnell, schneller, am schnellsten", "schnell, mehr schnell"], c: 0, t: "Adjektive" },
+                        { q: "Superlativ von 'groß'?", a: ["größer", "am größten", "am größtesten"], c: 1, t: "Adjektive" },
+                        { q: "Wie steigert man das Wort 'gut'?", a: ["gut, besser, am besten", "gut, guter, am gutesten"], c: 0, t: "Adjektive" },
+                        { q: "Komparativ von 'hoch'?", a: ["höher", "am höchsten", "hocher"], c: 0, t: "Adjektive" },
+                        { q: "Wie steigert man 'viel' richtig?", a: ["viel, vieler", "viel, mehr, am meisten", "viel, besser"], c: 1, t: "Adjektive" }
+                    ],
+                    [
+                        { q: "Was ist das Gegenteil von 'hell'?", a: ["laut", "dunkel", "kalt"], c: 1, t: "Adjektive" },
+                        { q: "Welches Wort ist KEIN Adjektiv?", a: ["mutig", "Fenster", "schlau"], c: 1, t: "Adjektive" },
+                        { q: "Finde das Adjektiv:", a: ["steinig", "Stein", "stolpern"], c: 0, t: "Adjektive" },
+                        { q: "Was ist das Gegenteil von 'schwach'?", a: ["stark", "müde", "klein"], c: 0, t: "Adjektive" },
+                        { q: "Welches Adjektiv passt zu einem Kissen?", a: ["flauschig", "hart", "flüssig"], c: 0, t: "Adjektive" }
+                    ],
+                    [
+                        { q: "Finde das Adjektiv im Satz: 'Der kleine Vogel singt.'", a: ["Der", "kleine", "Vogel"], c: 1, t: "Adjektive" },
+                        { q: "Welches Wort ist ein Adjektiv?", a: ["vorsichtig", "Vorsicht", "aufpassen"], c: 0, t: "Adjektive" },
+                        { q: "Was ist das Gegenteil von 'teuer'?", a: ["billig", "reich", "neu"], c: 0, t: "Adjektive" },
+                        { q: "Adjektive nennt man auch:", a: ["Zeitwörter", "Wie-Wörter", "Namenwörter"], c: 1, t: "Adjektive" },
+                        { q: "Welches Adjektiv passt zu Eis?", a: ["heiß", "kalt", "trocken"], c: 1, t: "Adjektive" }
+                    ],
+                    [
+                        { q: "Welches Wort ist ein Adjektiv?", a: ["Schönheit", "schön", "schmücken"], c: 1, t: "Adjektive" },
+                        { q: "Gegenteil von 'langsam'?", a: ["ruhig", "schnell", "träge"], c: 1, t: "Adjektive" },
+                        { q: "Superlativ von 'klein'?", a: ["kleiner", "am kleinsten", "am kleinesten"], c: 1, t: "Adjektive" },
+                        { q: "Finde das Adjektiv:", a: ["gemütlich", "Sessel", "sitzen"], c: 0, t: "Adjektive" },
+                        { q: "Welches Adjektiv beschreibt eine Farbe?", a: ["grün", "Gras", "wachsen"], c: 0, t: "Adjektive" }
+                    ]
+                ]
+            },
+            {
+                name: "Raum 5: Das Lehrerzimmer", color: 0x4f5d73, floorColor: 0x2c3e50,
+                pools: [
+                    [
+                        { q: "Welche Wortart ist 'Baum'?", a: ["Nomen", "Verb", "Adjektiv"], c: 0, t: "Mix" },
+                        { q: "Welche Wortart ist 'rennen'?", a: ["Nomen", "Verb", "Adjektiv"], c: 1, t: "Mix" },
+                        { q: "Welche Wortart ist 'bunt'?", a: ["Nomen", "Verb", "Adjektiv"], c: 2, t: "Mix" },
+                        { q: "Welche Wortart ist 'gestern'?", a: ["Adverb", "Verb", "Nomen"], c: 0, t: "Mix" },
+                        { q: "Welches Wort ist ein Verb im Präsens?", a: ["er lacht", "er lachte", "er hat gelacht"], c: 0, t: "Verben" }
+                    ],
+                    [
+                        { q: "Was ist der Plural von 'Hand'?", a: ["Handen", "Hände", "Händes"], c: 1, t: "Nomen" },
+                        { q: "Welche Wortart beschreibt WO etwas passiert?", a: ["Lokaladverb", "Adjektiv", "Verb"], c: 0, t: "Adverbien" },
+                        { q: "Finde das Adjektiv:", a: ["lustig", "Lust", "lachen"], c: 0, t: "Adjektive" },
+                        { q: "Welches Wort ist ein bestimmtter Artikel?", a: ["ein", "das", "mein"], c: 1, t: "Nomen" },
+                        { q: "Was ist der Infinitiv von 'du denkst'?", a: ["denken", "dachten", "gedacht"], c: 0, t: "Verben" }
+                    ],
+                    [
+                        { q: "Finde das Nomen im Satz: 'Das Wasser ist kalt.'", a: ["Das", "Wasser", "kalt"], c: 1, t: "Nomen" },
+                        { q: "Finde das Adjektiv im Satz: 'Das Wasser ist kalt.'", a: ["Das", "Wasser", "kalt"], c: 2, t: "Adjektive" },
+                        { q: "Welches Wort ist ein Adverb?", a: ["deshalb", "weil", "gehen"], c: 0, t: "Mix" },
+                        { q: "Plural von 'Zahn'?", a: ["Zahne", "Zähne", "Zähnen"], c: 1, t: "Nomen" },
+                        { q: "Welches Wort ist ein Verb?", a: ["schreien", "Lautstärke", "laut"], c: 0, t: "Verben" }
+                    ],
+                    [
+                        { q: "Welches Wort muss großgeschrieben werden?", a: ["gestern", "elefant", "wild"], c: 1, t: "Rechtschreibung" },
+                        { q: "Komparativ von 'alt'?", a: ["älter", "am ältesten", "alter"], c: 0, t: "Adjektive" },
+                        { q: "Präsens-Form von 'wir fliegen'?", a: ["wir fliegen", "wir flogen", "wir werden fliegen"], c: 0, t: "Verben" },
+                        { q: "Welcher Artikel gehört zu 'Sonne'?", a: ["der", "die", "das"], c: 1, t: "Nomen" },
+                        { q: "Finde das Verb:", a: ["Schnitt", "schneiden", "scharf"], c: 1, t: "Verben" }
+                    ],
+                    [
+                        { q: "Welches Wort ist KEIN Nomen?", a: ["Wolke", "Himmel", "blau"], c: 2, t: "Wortarten" },
+                        { q: "Welche Wortart bleibt beim Konjugieren unverändert?", a: ["Adverb", "Verb", "Nomen"], c: 0, t: "Wortarten" },
+                        { q: "Gegenteil von 'schwer'?", a: ["leicht", "groß", "weich"], c: 0, t: "Adjektive" },
+                        { q: "Was ist die Grundform von 'wir gewinnen'?", a: ["laufen", "liefen", "gelaufen"], c: 0, t: "Verben" },
+                        { q: "Welches Wort ist ein Nomen?", a: ["Gewinn", "gewinnen", "siegreich"], c: 0, t: "Nomen" }
+                    ]
+                ]
+            }
+        ];
+
+        let state = { score: 0, time: 0, timerInterval: null, activeInteractable: null, quizOpen: false, currentPool: [], currentQuestionIdx: 0, activeRoomIdx: 0 };
+        let scene, camera, renderer, clock;
+        let moveForward = false, moveBackward = false, moveLeft = false, moveRight = false;
+        let camYaw = 0, camPitch = 0;
+        
+        let velocity = new THREE.Vector3();
+        let playerYVelocity = 0;
+        let isGrounded = true;
+        const GRAVITY = 28.0;
+        const JUMP_FORCE = 11.5; 
+        let currentFloorHeight = 2.4; 
+
+        const PLAYER_SPEED = 9.0;
+        const ROOM_SIZE = 30; 
+        const TOTAL_ROOMS = 5;
+
+        let interactables = [];
+        let collidableBoxes = []; 
+        let platformBoxes = []; 
+        let doors = []; 
+
+        let stickActive = false, touchId = null;
+        let stickStartX = 0, stickStartY = 0;
+        let moveX = 0, moveZ = 0;
+
+        function addStaticBox(x, y, z, w, h, d, colorHex, isPlatform = false) {
+            const mat = new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.6 });
+            const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+            mesh.position.set(x, y, z);
+            scene.add(mesh);
+            mesh.updateMatrixWorld(true);
+            
+            const box3 = new THREE.Box3().setFromObject(mesh);
+            if (isPlatform) {
+                platformBoxes.push({ box: box3, topY: y + h/2 });
+            } else {
+                collidableBoxes.push(box3);
+            }
+            return mesh;
+        }
+
+        function addLibraryShelf(x, z, w, h, d) {
+            const shelf = addStaticBox(x, h/2, z, w, h, d, 0x4a2711);
+            const colors = [0x9c27b0, 0x2980b9, 0x27ae60, 0xd35400, 0xc0392b];
+            for (let layer = 0; layer < 4; layer++) {
+                let rColor = colors[Math.floor(Math.random() * colors.length)];
+                const bookRow = new THREE.Mesh(
+                    new THREE.BoxGeometry(w * 0.85, 0.6, d * 1.02),
+                    new THREE.MeshStandardMaterial({ color: rColor, roughness: 0.5 })
+                );
+                bookRow.position.set(0, -h/2 + 1.0 + (layer * 1.5), 0);
+                shelf.add(bookRow);
+            }
+        }
+
+        function initEngine() {
+            const oldCanvas = document.querySelector('#canvas-container canvas');
+            if(oldCanvas) oldCanvas.remove();
+
+            scene = new THREE.Scene();
+            camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1000);
+            camera.rotation.order = 'YXZ';
+            
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            document.getElementById('canvas-container').appendChild(renderer.domElement);
+            
+            clock = new THREE.Clock();
+            scene.add(new THREE.AmbientLight(0xffffff, 0.8));
+            let dLight = new THREE.DirectionalLight(0xffffff, 0.6); dLight.position.set(5, 20, 5); scene.add(dLight);
+
+            buildEntireWorld();
+            initControls();
+        }
+
+        function buildEntireWorld() {
+            collidableBoxes = [];
+            platformBoxes = [];
+            doors = [];
+            interactables = [];
+            let globalBallId = 0;
+
+            for (let r = 0; r < TOTAL_ROOMS; r++) {
+                const data = roomsData[r];
+                const zOffset = -r * ROOM_SIZE; 
+
+                const floor = new THREE.Mesh(new THREE.PlaneGeometry(ROOM_SIZE, ROOM_SIZE), new THREE.MeshStandardMaterial({ color: data.floorColor, roughness: 0.8 }));
+                floor.rotation.x = -Math.PI/2; floor.position.set(0, 0, zOffset); scene.add(floor);
+
+                const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(ROOM_SIZE, ROOM_SIZE), new THREE.MeshStandardMaterial({ color: 0x1a1a24 }));
+                ceiling.rotation.x = Math.PI/2; ceiling.position.set(0, 9, zOffset); scene.add(ceiling);
+
+                const wallMat = new THREE.MeshStandardMaterial({ color: data.color, roughness: 0.7 });
+                const wLeft = new THREE.Mesh(new THREE.BoxGeometry(1, 9, ROOM_SIZE), wallMat); wLeft.position.set(-ROOM_SIZE/2 - 0.5, 4.5, zOffset);
+                const wRight = new THREE.Mesh(new THREE.BoxGeometry(1, 9, ROOM_SIZE), wallMat); wRight.position.set(ROOM_SIZE/2 + 0.5, 4.5, zOffset);
+                scene.add(wLeft, wRight);
+                collidableBoxes.push(new THREE.Box3().setFromObject(wLeft), new THREE.Box3().setFromObject(wRight));
+
+                if(r === 0) {
+                    const wBack = new THREE.Mesh(new THREE.BoxGeometry(ROOM_SIZE, 9, 1), wallMat); wBack.position.set(0, 4.5, ROOM_SIZE/2 + 0.5);
+                    scene.add(wBack); collidableBoxes.push(new THREE.Box3().setFromObject(wBack));
+                }
+                
+                if(r === TOTAL_ROOMS - 1) {
+                    const wallZ = zOffset - ROOM_SIZE/2;
+                    const wPartL = new THREE.Mesh(new THREE.BoxGeometry(11, 9, 0.8), wallMat); wPartL.position.set(-9.5, 4.5, wallZ); scene.add(wPartL);
+                    const wPartR = new THREE.Mesh(new THREE.BoxGeometry(11, 9, 0.8), wallMat); wPartR.position.set(9.5, 4.5, wallZ); scene.add(wPartR);
+                    collidableBoxes.push(new THREE.Box3().setFromObject(wPartL), new THREE.Box3().setFromObject(wPartR));
+
+                    const finalDoor = new THREE.Mesh(new THREE.BoxGeometry(8.0, 7.5, 0.4), new THREE.MeshStandardMaterial({ color: 0xc0392b, metalness: 0.4 }));
+                    finalDoor.position.set(0, 3.75, wallZ); scene.add(finalDoor);
+                    finalDoor.updateMatrixWorld(true);
+                    const fdBox = new THREE.Box3().setFromObject(finalDoor);
+                    collidableBoxes.push(fdBox);
+                    doors.push({ mesh: finalDoor, box: fdBox, roomIdx: r, animated: false, isFinal: true });
+                }
+
+                if(r < TOTAL_ROOMS - 1) {
+                    const wallZ = zOffset - ROOM_SIZE/2;
+                    const wPartL = new THREE.Mesh(new THREE.BoxGeometry(11, 9, 0.8), wallMat); wPartL.position.set(-9.5, 4.5, wallZ); scene.add(wPartL);
+                    collidableBoxes.push(new THREE.Box3().setFromObject(wPartL));
+
+                    const wPartR = new THREE.Mesh(new THREE.BoxGeometry(11, 9, 0.8), wallMat); wPartR.position.set(9.5, 4.5, wallZ); scene.add(wPartR);
+                    collidableBoxes.push(new THREE.Box3().setFromObject(wPartR));
+
+                    const door = new THREE.Mesh(new THREE.BoxGeometry(8.0, 7.5, 0.4), new THREE.MeshStandardMaterial({ color: 0x34495e, metalness: 0.2 }));
+                    door.position.set(0, 3.75, wallZ); scene.add(door);
+                    door.updateMatrixWorld(true);
+                    
+                    const dBox = new THREE.Box3().setFromObject(door);
+                    collidableBoxes.push(dBox);
+                    doors.push({ mesh: door, box: dBox, roomIdx: r, animated: false, isFinal: false });
+                }
+
+                if (r === 0) { 
+                    addStaticBox(-14.4, 4.5, zOffset, 0.1, 4, 10, 0x1e3f20); 
+                    for(let zSpl = -6; zSpl <= 6; zSpl += 6) {
+                        for(let xSpl = -8; xSpl <= 8; xSpl += 5) {
+                            if(xSpl === 0) continue; 
+                            addStaticBox(xSpl, 0.6, zOffset + zSpl, 2.2, 1.2, 1.4, 0xbf8040, true); 
+                        }
+                    }
+                } 
+                else if (r === 1) { 
+                    addLibraryShelf(-13.5, zOffset - 5, 1.2, 7, 5);
+                    addLibraryShelf(-13.5, zOffset + 5, 1.2, 7, 5);
+                    addLibraryShelf(13.5, zOffset - 5, 1.2, 7, 5);
+                    addLibraryShelf(13.5, zOffset + 5, 1.2, 7, 5);
+                    addLibraryShelf(-4.5, zOffset - 2, 1.2, 7, 6);
+                    addLibraryShelf(4.5, zOffset + 2, 1.2, 7, 6);
+                } 
+                else if (r === 2) { 
+                    addStaticBox(-10, 4, zOffset, 2, 8, 2, 0x7f8c8d); 
+                    addStaticBox(10, 3, zOffset + 4, 2, 6, 4, 0x566573, true); 
+                    const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, ROOM_SIZE), new THREE.MeshStandardMaterial({color: 0xbdc3c7}));
+                    pipe.rotation.x = Math.PI / 2; pipe.position.set(-6, 7.5, zOffset); scene.add(pipe);
+                } 
+                else if (r === 3) { 
+                    addStaticBox(0, 0.8, zOffset - 9, 29, 1.6, 6, 0x2c1d11, true);
+                    addStaticBox(-12, 0.4, zOffset - 5.5, 2, 0.8, 1, 0x3e2723, true);
+                    addStaticBox(-12, 0.8, zOffset - 6.5, 2, 1.6, 1, 0x3e2723, true);
+                    addStaticBox(12, 0.4, zOffset - 5.5, 2, 0.8, 1, 0x3e2723, true);
+                    addStaticBox(12, 0.8, zOffset - 6.5, 2, 1.6, 1, 0x3e2723, true);
+
+                    for(let row = -1; row <= 5; row += 3) {
+                        addStaticBox(-7, 0.5, zOffset + row, 4, 1, 1, 0x7b241c, true); 
+                        addStaticBox(7, 0.5, zOffset + row, 4, 1, 1, 0x7b241c, true); 
+                    }
+                } 
+                else if (r === 4) { 
+                    const mainTable = addStaticBox(0, 0.6, zOffset, 5, 1.2, 10, 0x5c4033, true);
+                    for (let tz = -4; tz <= 4; tz += 2) {
+                        let cup = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.2), new THREE.MeshStandardMaterial({color: 0xc0392b}));
+                        cup.position.set(tz % 2 === 0 ? 1.5 : -1.5, 0.7, tz); mainTable.add(cup);
+                    }
+
+                    const kitchenCounter = addStaticBox(-12, 0.6, zOffset - 8, 3, 1.2, 6, 0xd5dbdb, true);
+                    const coffeeMachine = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({color: 0x2c3e50, metalness: 0.7}));
+                    coffeeMachine.position.set(0, 1.1, 0); kitchenCounter.add(coffeeMachine);
+                    const led = new THREE.Mesh(new THREE.SphereGeometry(0.05), new THREE.MeshBasicMaterial({color: 0x2ecc71}));
+                    led.position.set(0.4, 1.4, 0.4); kitchenCounter.add(led);
+
+                    addStaticBox(11, 0.4, zOffset - 5, 4, 0.8, 4, 0x1a252f, true); 
+                    addStaticBox(11, 0.4, zOffset + 5, 4, 0.8, 4, 0x1a252f, true); 
+                    addStaticBox(11, 0.3, zOffset, 2, 0.6, 2, 0x7f8c8d, true); 
+
+                    const desk = addStaticBox(-11, 0.6, zOffset + 6, 4, 1.2, 3, 0x8e44ad, true);
+                    const examStack = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.4, 0.9), new THREE.MeshStandardMaterial({color: 0xe74c3c}));
+                    examStack.position.set(0, 0.8, 0); desk.add(examStack);
+                }
+
+                for(let i=0; i<5; i++) {
+                    const ballGeo = new THREE.SphereGeometry(0.4, 32, 32);
+                    const ballMat = new THREE.MeshStandardMaterial({ color: 0xf1c40f, emissive: 0xd35400, metalness: 0.8, roughness: 0.1 });
+                    const ball = new THREE.Mesh(ballGeo, ballMat);
+                    
+                    let randX = (Math.random() - 0.5) * 16; 
+                    let randZ = zOffset + (Math.random() - 0.5) * 18;
+                    if(r === 3 && randZ < zOffset - 6) randZ = zOffset; 
+
+                    ball.position.set(randX, 2.2, randZ);
+                    globalBallId++;
+                    ball.userData = { pool: data.pools[i], roomIdx: r, uid: globalBallId };
+                    
+                    scene.add(ball);
+                    interactables.push(ball);
+                }
+            }
+
+            camera.position.set(0, 2.4, 10); 
+            state.activeRoomIdx = 0;
+            updateUI();
+        }
+
+        let lastTouchX = null, lastTouchY = null;
+        function initControls() {
+            window.onkeydown = (e) => {
+                if(state.quizOpen) return;
+                if(e.code==='KeyW'||e.code==='ArrowUp') moveForward=true; if(e.code==='KeyA'||e.code==='ArrowLeft') moveLeft=true;
+                if(e.code==='KeyS'||e.code==='ArrowDown') moveBackward=true; if(e.code==='KeyD'||e.code==='ArrowRight') moveRight=true;
+                
+                if(e.code==='Space' && isGrounded) {
+                    playerYVelocity = JUMP_FORCE;
+                    isGrounded = false;
+                    playSound(400, 'sine', 0.1);
+                }
+            };
+            window.onkeyup = (e) => {
+                if(e.code==='KeyW'||e.code==='ArrowUp') moveForward=false; if(e.code==='KeyA'||e.code==='ArrowLeft') moveLeft=false;
+                if(e.code==='KeyS'||e.code==='ArrowDown') moveBackward=false; if(e.code==='KeyD'||e.code==='ArrowRight') moveRight=false;
+            };
+
+            window.onmousemove = (e) => {
+                if(state.quizOpen || ('ontouchstart' in window)) return;
+                if(document.pointerLockElement === document.body) {
+                    camYaw -= e.movementX * 0.0025; camPitch -= e.movementY * 0.0025;
+                    camPitch = Math.max(-Math.PI/2.4, Math.min(Math.PI/2.4, camPitch));
+                }
+            };
+
+            window.onpointerdown = (e) => {
+                if(state.quizOpen) return;
+                if(e.target.id === 'jump-btn') return;
+                if(!('ontouchstart' in window) && document.pointerLockElement !== document.body) { document.body.requestPointerLock(); return; }
+                if(e.clientX < 220 && e.clientY > window.innerHeight - 220) return;
+                if(state.activeInteractable) {
+                    startQuizSeries(state.activeInteractable);
+                }
+            };
+
+            const jumpBtn = document.getElementById('jump-btn');
+            const triggerJump = (e) => {
+                e.preventDefault();
+                if(isGrounded && !state.quizOpen) {
+                    playerYVelocity = JUMP_FORCE;
+                    isGrounded = false;
+                    playSound(400, 'sine', 0.1);
+                }
+            };
+            jumpBtn.addEventListener('touchstart', triggerJump, {passive: false});
+            jumpBtn.addEventListener('mousedown', triggerJump);
+
+            const zone = document.getElementById('joystick-zone');
+            const knob = document.getElementById('joystick-knob');
+            if('ontouchstart' in window || navigator.maxTouchPoints > 0) zone.style.display = 'block';
+
+            window.ontouchstart = (e) => {
+                for(let t of e.changedTouches) {
+                    if(t.target.id === 'jump-btn') continue;
+                    if(t.clientX < window.innerWidth / 2) {
+                        stickActive = true; touchId = t.identifier;
+                        stickStartX = t.clientX; stickStartY = t.clientY;
+                        knob.style.transform = `translate(0px, 0px)`;
+                    } else {
+                        lastTouchX = t.clientX; lastTouchY = t.clientY;
+                    }
+                }
+            };
+
+            window.ontouchmove = (e) => {
+                for(let t of e.touches) {
+                    if(stickActive && t.identifier === touchId) {
+                        let dx = t.clientX - stickStartX; let dy = t.clientY - stickStartY;
+                        const maxDist = 45; const distance = Math.sqrt(dx*dx + dy*dy);
+                        if(distance > maxDist) { dx = (dx / distance) * maxDist; dy = (dy / distance) * maxDist; }
+                        knob.style.transform = `translate(${dx}px, ${dy}px)`;
+                        moveX = dx / maxDist; moveZ = -(dy / maxDist);
+                    } else if(t.clientX > window.innerWidth / 2 && lastTouchX !== null) {
+                        if(t.target.id === 'jump-btn') continue;
+                        camYaw -= (t.clientX - lastTouchX) * 0.006; camPitch -= (t.clientY - lastTouchY) * 0.006;
+                        camPitch = Math.max(-Math.PI/2.4, Math.min(Math.PI/2.4, camPitch));
+                        lastTouchX = t.clientX; lastTouchY = t.clientY;
+                    }
+                }
+            };
+
+            window.ontouchend = (e) => {
+                for(let t of e.changedTouches) {
+                    if(stickActive && t.identifier === touchId) {
+                        stickActive = false; touchId = null; moveX = 0; moveZ = 0;
+                        knob.style.transform = 'translate(0px, 0px)';
+                    } else if(t.clientX > window.innerWidth / 2) {
+                        lastTouchX = null; lastTouchY = null;
+                    }
+                }
+            };
+        }
+
+        function startQuizSeries(interactableObj) {
+            state.quizOpen = true;
+            state.currentPool = interactableObj.userData.pool;
+            state.currentQuestionIdx = 0;
+            moveForward = moveBackward = moveLeft = moveRight = stickActive = false;
+            moveX = moveZ = 0;
+            showNextQuestionInSeries();
+            document.getElementById('quiz-modal').classList.add('active');
+        }
+
+        function showNextQuestionInSeries() {
+            let q = state.currentPool[state.currentQuestionIdx];
+            document.getElementById('quiz-topic').innerText = q.t;
+            document.getElementById('quiz-counter').innerText = `Frage ${state.currentQuestionIdx + 1} von 5`;
+            document.getElementById('quiz-question').innerText = q.q;
+            
+            const optDiv = document.getElementById('quiz-options'); optDiv.innerHTML = '';
+            
+            q.a.forEach((opt, idx) => {
+                const b = document.createElement('button'); b.className = 'option-btn'; b.innerText = opt;
+                b.onclick = () => {
+                    const allButtons = optDiv.querySelectorAll('.option-btn');
+                    allButtons.forEach(btn => btn.classList.add('disabled'));
+
+                    if(idx === q.c) {
+                        b.classList.add('correct'); playSound(523, 'triangle', 0.15); state.score += 100;
+                    } else {
+                        b.classList.add('wrong'); allButtons[q.c].classList.add('correct');
+                        playSound(110, 'sawtooth', 0.35); state.score = Math.max(0, state.score - 150);
+                    }
+                    updateUI();
+
+                    setTimeout(() => {
+                        state.currentQuestionIdx++;
+                        if(state.currentQuestionIdx < 5) {
+                            showNextQuestionInSeries();
+                        } else {
+                            document.getElementById('quiz-modal').classList.remove('active');
+                            state.quizOpen = false;
+                            
+                            if (state.activeInteractable) {
+                                let targetUid = state.activeInteractable.userData.uid;
+                                let objToClean = scene.getObjectByProperty('id', state.activeInteractable.id);
+                                if(objToClean) scene.remove(objToClean);
+                                
+                                interactables = interactables.filter(item => item.userData.uid !== targetUid);
+                                state.activeInteractable = null;
+                            }
+                            checkDoorCondition();
+                            updateUI();
+                        }
+                    }, 1200);
+                };
+                optDiv.appendChild(b);
+            });
+        }
+
+        function checkDoorCondition() {
+            let currentRoomIdx = state.activeRoomIdx;
+            let remainingInRoom = interactables.filter(item => item.userData.roomIdx === currentRoomIdx).length;
+            
+            if(remainingInRoom === 0) {
+                let doorObj = doors.find(d => d.roomIdx === currentRoomIdx);
+                if(doorObj && !doorObj.animated) {
+                    doorObj.animated = true;
+                    playSound(290, 'sine', 0.7);
+                    
+                    collidableBoxes = collidableBoxes.filter(b => b !== doorObj.box);
+
+                    let startY = doorObj.mesh.position.y;
+                    let startTime = performance.now();
+                    
+                    function lift(now) {
+                        let progress = Math.min((now - startTime) / 1200, 1);
+                        doorObj.mesh.position.y = startY + (10.0 - startY) * progress; 
+                        if(progress < 1) requestAnimationFrame(lift);
+                        else {
+                            const toast = document.getElementById('achievement-toast');
+                            toast.innerText = doorObj.isFinal ? "🏆 Freiheit! Die finale Tür ist offen!" : "🏆 Tür geöffnet! Du kannst weitergehen!";
+                            toast.classList.add('show'); setTimeout(() => toast.classList.remove('show'), 3000);
+                        }
+                    }
+                    requestAnimationFrame(lift);
+                }
+            }
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const delta = Math.min(clock.getDelta(), 0.1);
+            
+            if (!state.quizOpen) {
+                camera.rotation.y = camYaw; camera.rotation.x = camPitch;
+                velocity.x -= velocity.x * 10.0 * delta; velocity.z -= velocity.z * 10.0 * delta;
+
+                let dirZ = Number(moveForward) - Number(moveBackward); 
+                let dirX = Number(moveRight) - Number(moveLeft);
+                if(Math.abs(moveX) > 0.01 || Math.abs(moveZ) > 0.01) { dirX = moveX; dirZ = moveZ; }
+
+                if (moveForward || moveBackward || moveLeft || moveRight || Math.abs(dirX) > 0.01 || Math.abs(dirZ) > 0.01) {
+                    let moveVector = new THREE.Vector3(dirX, 0, -dirZ).applyEuler(new THREE.Euler(0, camYaw, 0, 'YXZ'));
+                    if(!stickActive) moveVector.normalize();
+                    velocity.add(moveVector.multiplyScalar(PLAYER_SPEED * 9.5 * delta));
+                }
+
+                const nextPos = camera.position.clone().add(velocity.clone().multiplyScalar(delta));
+                
+                playerYVelocity -= GRAVITY * delta;
+                nextPos.y += playerYVelocity * delta;
+
+                let targetFloorHeight = 2.4; 
+                
+                let feetBox = new THREE.Box3(
+                    new THREE.Vector3(nextPos.x - 0.5, nextPos.y - 2.4, nextPos.z - 0.5),
+                    new THREE.Vector3(nextPos.x + 0.5, nextPos.y - 1.5, nextPos.z + 0.5)
+                );
+
+                for (let plat of platformBoxes) {
+                    if (feetBox.max.x > plat.box.min.x && feetBox.min.x < plat.box.max.x &&
+                        feetBox.max.z > plat.box.min.z && feetBox.min.z < plat.box.max.z) {
+                        
+                        if (camera.position.y - 2.4 >= plat.topY - 0.4) {
+                            targetFloorHeight = Math.max(targetFloorHeight, plat.topY + 2.4);
+                        }
+                    }
+                }
+
+                if (nextPos.y <= targetFloorHeight) {
+                    nextPos.y = targetFloorHeight;
+                    playerYVelocity = 0;
+                    isGrounded = true;
+                } else {
+                    isGrounded = false;
+                }
+
+                let playerBox = new THREE.Box3(
+                    new THREE.Vector3(nextPos.x - 0.6, nextPos.y - 2.4, nextPos.z - 0.6),
+                    new THREE.Vector3(nextPos.x + 0.6, nextPos.y + 1.6, nextPos.z + 0.6)
+                );
+
+                let col = false;
+                for(let b of collidableBoxes) { if(b.intersectsBox(playerBox)) { col = true; break; } }
+                
+                if(!col) { 
+                    camera.position.x = nextPos.x; 
+                    camera.position.y = nextPos.y;
+                    camera.position.z = nextPos.z; 
+                } else { 
+                    camera.position.y = nextPos.y;
+                    velocity.set(0,0,0); 
+                }
+
+                let calculatedRoom = 0;
+                if (camera.position.z < 15) { 
+                    let absZ = Math.abs(camera.position.z - 15);
+                    calculatedRoom = Math.floor(absZ / ROOM_SIZE);
+                }
+                calculatedRoom = Math.max(0, Math.min(TOTAL_ROOMS - 1, calculatedRoom));
+                
+                if(calculatedRoom !== state.activeRoomIdx) {
+                    state.activeRoomIdx = calculatedRoom;
+                    updateUI();
+                }
+
+                if(camera.position.z < -(TOTAL_ROOMS) * ROOM_SIZE + 14.5) {
+                    clearInterval(state.timerInterval);
+                    document.exitPointerLock?.();
+                    document.getElementById('overlay-title').innerText = "🏆 DU BIST ENTKOMMEN!";
+                    document.getElementById('overlay-desc').innerHTML = `Alle Räume gemeistert!<br><br>Dein Endstand: <strong>${state.score} Punkte</strong>`;
+                    document.getElementById('btn-start').innerText = "Nochmal spielen";
+                    document.getElementById('overlay-screen').style.display = 'flex';
+                    state.quizOpen = true;
+                }
+            }
+
+            const time = clock.getElapsedTime();
+            interactables.forEach(item => { 
+                item.rotation.y += 0.02;
+                item.position.y = 2.2 + Math.sin(time * 2 + item.userData.uid) * 0.15;
+            });
+
+            const raycaster = new THREE.Raycaster(); raycaster.setFromCamera(new THREE.Vector2(0,0), camera);
+            const intersects = raycaster.intersectObjects(interactables, true);
+            if(intersects.length > 0 && intersects[0].distance < 6.0) {
+                state.activeInteractable = intersects[0].object; 
+                document.getElementById('crosshair').style.borderColor = "#2ecc71";
+            } else {
+                state.activeInteractable = null; 
+                document.getElementById('crosshair').style.borderColor = "rgba(255,255,255,0.8)";
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        function updateUI() {
+            let currentRoomData = roomsData[state.activeRoomIdx];
+            let leftInRoom = interactables.filter(item => item.userData.roomIdx === state.activeRoomIdx).length;
+
+            document.getElementById('ui-score').innerText = state.score;
+            document.getElementById('ui-room-name').innerText = currentRoomData.name;
+            document.getElementById('ui-room-desc').innerText = leftInRoom > 0 ? `Noch ${leftInRoom} Bälle übrig` : (state.activeRoomIdx === TOTAL_ROOMS - 1 ? "Ausgang frei! Geh durch das rote Tor!" : "Tor offen! Geh weiter.");
+        }
+
+        // FEHLERBEHEBUNG: Der Startknopf bricht jetzt nicht mehr ab, selbst wenn Audio blockiert wird!
+        document.getElementById('btn-start').onclick = () => {
+            try {
+                if(state.timerInterval) clearInterval(state.timerInterval);
+                state.score = 0;
+                state.time = 0;
+                state.quizOpen = false;
+                state.activeInteractable = null;
+                camYaw = 0; camPitch = 0;
+                playerYVelocity = 0;
+                isGrounded = true;
+                velocity.set(0,0,0);
+
+                // Startet Audio, ignoriert Browser-Fehler, falls blockiert
+                audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            } catch(e) {
+                console.log("Audio konnte nicht geladen werden, Spiel startet trotzdem.");
+            }
+            
+            document.getElementById('overlay-screen').style.display = 'none';
+            
+            initEngine();
+            
+            state.timerInterval = setInterval(() => {
+                state.time++;
+                const min = String(Math.floor(state.time / 60)).padStart(2, '0');
+                const sec = String(state.time % 60).padStart(2, '0');
+                document.getElementById('ui-timer').innerText = `${min}:${sec}`;
+            }, 1000);
+
+            if(!window.animationStarted) {
+                window.animationStarted = true;
+                animate();
+            }
+        };
+    </script>
+</body>
+</html>
